@@ -1,0 +1,101 @@
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel
+import subprocess
+
+app = FastAPI()
+
+class CodeRequest(BaseModel):
+    language: str
+    code: str
+
+@app.post("/api/run_code")
+async def run_code(req: CodeRequest):
+    try:
+        if req.language == "python":
+            result = subprocess.run(
+                ["python", "-c", req.code],
+                capture_output=True,
+                text=True,
+                timeout=10
+            )
+            return {
+                "output": result.stdout,
+                "error": result.stderr,
+                "success": result.returncode == 0
+            }
+        # C++代码编译运行同理，可扩展
+        elif req.language == "cpp":
+            # 简化示例，实际生产需要做严格的沙箱隔离
+            with open("temp.cpp", "w") as f:
+                f.write(req.code)
+            compile_result = subprocess.run(
+                ["g++", "temp.cpp", "-o", "temp.out"],
+                capture_output=True,
+                text=True
+            )
+            if compile_result.returncode != 0:
+                return {"output": "", "error": compile_result.stderr, "success": False}
+            run_result = subprocess.run(
+                ["./temp.out"],
+                capture_output=True,
+                text=True,
+                timeout=10
+            )
+            return {
+                "output": run_result.stdout,
+                "error": run_result.stderr,
+                "success": run_result.returncode == 0
+            }
+        raise HTTPException(status_code=400, detail="不支持的编程语言")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="0.0.0.0", port=8000)
+import { useState, useRef } from 'react';
+import * as monaco from 'monaco-editor';
+import { MonacoEditor } from '@monaco-editor/react';
+import './App.css';
+
+function App() {
+  const [language, setLanguage] = useState('cpp');
+  const [output, setOutput] = useState('');
+  const editorRef = useRef<monaco.editor.IStandaloneCodeEditor>(null);
+
+  const runCode = async () => {
+    const code = editorRef.current?.getValue();
+    const res = await fetch('http://localhost:8000/api/run_code', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ language, code })
+    });
+    const data = await res.json();
+    setOutput(data.success ? `✅ 运行成功\n${data.output}` : `❌ 运行失败\n${data.error}`);
+  };
+
+  return (
+    <div className="container">
+      <div className="editor-wrapper">
+        <MonacoEditor
+          height="70vh"
+          language={language}
+          defaultValue="// 在这里写下你的代码"
+          onMount={editor => editorRef.current = editor}
+        />
+      </div>
+      <div className="controls">
+        <select value={language} onChange={e => setLanguage(e.target.value)}>
+          <option value="cpp">C++</option>
+          <option value="python">Python</option>
+        </select>
+        <button onClick={runCode}>运行代码</button>
+      </div>
+      <div className="output">
+        <pre>{output}</pre>
+      </div>
+    </div>
+  );
+}
+
+export default App;
